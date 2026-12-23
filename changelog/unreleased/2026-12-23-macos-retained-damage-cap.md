@@ -1,0 +1,1 @@
+- Allow up to 64 MiB of retained partial-damage backing per window on Apple Silicon macOS, so small updates can reuse previous pixels in Retina windows up to 5K in SDR.

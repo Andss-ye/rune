@@ -447,7 +447,7 @@ fn active_unfocused_synthetic_present_primes_blits_and_releases_on_idle_rest() {
         assert!(!renderer.core.has_retained_damage());
         assert!(matches!(renderer.core.lock_damage().retained, RetainedState::ColdUnfocused { .. }));
 
-        // Apple TBDR size cap (> 8 MiB) still rejects unfocused quiet blits without allocating.
+        // Apple TBDR size cap still rejects oversized unfocused quiet blits without allocating.
         renderer.core.lock_damage().policy = RetainedDamagePolicy::AppleTbdr;
         assert_eq!(
             prepare_unfocused_synthetic_quiet_blit(
@@ -455,7 +455,7 @@ fn active_unfocused_synthetic_present_primes_blits_and_releases_on_idle_rest() {
                 &gpu.device,
                 &[[0, 0, 1, 1]],
                 clear,
-                (5120, 2696),
+                (8192, 2160),
                 OFFSCREEN_FORMAT,
                 copy_dst,
                 last_active + Duration::from_secs(5),
@@ -847,11 +847,11 @@ fn unfocused_partial_cadence_rearms_cold_renderer_and_preserves_quiet_blit_lease
             RetainedState::ColdUnfocused { since } if since == t0
         ));
 
-        // Apple TBDR and Mobile TBDR > 8 MiB remain rejected with zero allocation.
+        // Above-cap Apple and unfocused Mobile TBDR surfaces still do not allocate.
         renderer.core.lock_damage().policy = RetainedDamagePolicy::AppleTbdr;
         assert_eq!(
             prepare_unfocused_partial_cadence(
-                &renderer, &gpu.device, &rect, clear, (5120, 2696), OFFSCREEN_FORMAT, copy_dst, t3,
+                &renderer, &gpu.device, &rect, clear, (8192, 2160), OFFSCREEN_FORMAT, copy_dst, t3,
             ),
             UnfocusedQuietArm::Rejected("apple tbdr size"),
         );

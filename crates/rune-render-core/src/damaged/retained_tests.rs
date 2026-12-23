@@ -6,6 +6,24 @@
 
 use super::*;
 
+#[test]
+fn default_apple_tbdr_cap_admits_5k_sdr_on_apple_silicon_macos_only() {
+    let policy = RetainedDamagePolicy::platform_default();
+    let mac = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+    if policy != RetainedDamagePolicy::AppleTbdr {
+        return;
+    }
+    let sdr = rune_gpu::TextureFormat::Bgra8Unorm;
+    assert_eq!(policy.exceeds_cap_for((2880, 1800), sdr), !mac);
+    assert_eq!(policy.exceeds_cap_for((5120, 2880), sdr), !mac);
+    assert!(policy.exceeds_cap_for((8192, 2049), sdr));
+    assert!(policy.exceeds_cap_for((5120, 2880), rune_gpu::TextureFormat::Rgba16Float));
+    if mac {
+        assert!(!policy.exceeds_cap_for((8192, 2048), sdr));
+        assert!(policy.gates_small_area_for((2880, 1800), sdr));
+    }
+}
+
 fn spec(size: (u32, u32), format: rune_gpu::TextureFormat, needs_blit: bool) -> RetainedSpec {
     RetainedSpec {
         size,
@@ -103,12 +121,15 @@ fn tbdr_gate_rejects_short_streaks_and_large_areas_on_3x_iphone_and_admits_susta
     assert!(!iphone.is_small_area(scroll_px));
     assert!(!iphone.is_small_area(0));
 
-    // Apple Silicon TBDR skips > 8 MiB viewports (Retina Air, 3x iPhone, 4K SDR, HDR) immediately.
+    // Apple TBDR skips viewports above the platform cap immediately.
     let uhd_4k_sdr = spec((3840, 2160), rune_gpu::TextureFormat::Bgra8Unorm, true);
     let iphone_hdr = spec((1290, 2796), rune_gpu::TextureFormat::Rgba16Float, true);
     let mut apple_st = RetainedState::Cold;
     for target in [iphone, retina_air, uhd_4k_sdr, iphone_hdr] {
         assert!(target.exceeds_apple_tbdr_cap());
+        if !RetainedDamagePolicy::AppleTbdr.exceeds_cap_for(target.size, target.format) {
+            continue;
+        }
         for _ in 0..=APPLE_TBDR_SMALL_AREA_FRAMES {
             assert_eq!(apple_st.step_with_apple_tbdr(arm_px(target, cursor_px), true).0, RetainedEffect::None);
             assert!(matches!(apple_st, RetainedState::Cold));
@@ -203,13 +224,13 @@ fn tbdr_gate_rejects_short_streaks_and_large_areas_on_3x_iphone_and_admits_susta
         RetainedEffect::Allocate,
     );
 
-    // `> 32 MiB` canvases never allocate even after `>= 8` small-area arms.
-    let retina_5k_web = spec((5120, 2696), rune_gpu::TextureFormat::Rgba8Unorm, true);
+    // Above-cap canvases never allocate even after `>= 8` small-area arms.
+    let oversized = spec((8192, 2160), rune_gpu::TextureFormat::Rgba8Unorm, true);
     let mut cap_st = RetainedState::Cold;
     for _ in 0..=APPLE_TBDR_SMALL_AREA_FRAMES + 2 {
         assert_eq!(
             cap_st
-                .step_with_apple_tbdr(arm_px(retina_5k_web, cursor_px), true)
+                .step_with_apple_tbdr(arm_px(oversized, cursor_px), true)
                 .0,
             RetainedEffect::None,
         );
@@ -674,15 +695,18 @@ fn low_fill_rate_uma_primes_in_two_frames_and_splits_behind_release_from_tbdr_ar
         RetainedEffect::Allocate
     );
 
-    // AppleTbdr > 8 MiB bypasses retained allocation immediately; MobileTbdr > 8 MiB retains its 8-frame gate.
     let retina_16_mib = spec((2560, 1640), rune_gpu::TextureFormat::Bgra8Unorm, false); // 16.02 MiB
     let big_viewport = u64::from(over_8_mib.size.0) * u64::from(over_8_mib.size.1);
     let big_over_20 = big_viewport / 5 + 1;
     let big_small = armed_rect_pixels(&[[16, 16, 40, 20]], over_8_mib.size);
     let mut apple_st = RetainedState::Cold;
     for target in [over_8_mib, retina_16_mib] {
-        assert_eq!(apple_st.step_with_policy(arm_px(target, big_small), tbdr).0, RetainedEffect::None);
-        assert!(matches!(apple_st, RetainedState::Cold));
+        let effect = if tbdr.exceeds_cap_for(target.size, target.format) {
+            RetainedEffect::None
+        } else {
+            RetainedEffect::PrimeDirect
+        };
+        assert_eq!(apple_st.step_with_policy(arm_px(target, big_small), tbdr).0, effect);
     }
 
     let mobile = RetainedDamagePolicy::MobileTbdr;
@@ -925,8 +949,7 @@ fn mobile_tbdr_rejects_large_sheet_damage_and_primes_scroll_blit_in_two_frames()
     assert_eq!(st.step_with_policy(arm_px(phone, sheet_px), mobile).0, RetainedEffect::None);
     assert!(matches!(st, RetainedState::Cold));
 
-    // Validated ScrollBlit flings prime in 2 frames on MobileTbdr (<= 32 MiB) and on AppleTbdr <= 8 MiB,
-    // while AppleTbdr skips > 8 MiB viewports (including 12.62 MiB phone and 20.70 MiB Retina Air).
+    // Validated ScrollBlit flings prime in 2 frames within the policy cap.
     let mut s = RetainedState::Cold;
     assert_eq!(s.step_with_policy(RetainedEvent::ArmScroll { spec: huge }, mobile).0, RetainedEffect::None);
     assert_eq!(s.step_with_policy(RetainedEvent::ArmScroll { spec: phone }, mobile).0, RetainedEffect::PrimeDirect);
@@ -943,25 +966,34 @@ fn mobile_tbdr_rejects_large_sheet_damage_and_primes_scroll_blit_in_two_frames()
 
     let apple = RetainedDamagePolicy::AppleTbdr;
     let mut apple_scroll = RetainedState::Cold;
-    assert_eq!(apple_scroll.step_with_policy(RetainedEvent::ArmScroll { spec: huge }, apple).0, RetainedEffect::None);
-    assert_eq!(apple_scroll.step_with_policy(RetainedEvent::ArmScroll { spec: phone }, apple).0, RetainedEffect::None);
+    for target in [huge, phone] {
+        let effect = if apple.exceeds_cap_for(target.size, target.format) {
+            RetainedEffect::None
+        } else {
+            RetainedEffect::PrimeDirect
+        };
+        assert_eq!(apple_scroll.step_with_policy(RetainedEvent::ArmScroll { spec: target }, apple).0, effect);
+    }
     assert_eq!(apple_scroll.step_with_policy(RetainedEvent::ArmScroll { spec: small }, apple).0, RetainedEffect::PrimeDirect);
     apple_scroll.step_with_policy(RetainedEvent::FinishDraw { partial: false }, apple);
     assert_eq!(apple_scroll.step_with_policy(RetainedEvent::ArmScroll { spec: small }, apple).0, RetainedEffect::Allocate);
 }
 
 #[test]
-fn apple_tbdr_8_mib_cap_skips_retina_and_cold_synthetic_present_never_allocates() {
+fn apple_tbdr_cap_and_cold_synthetic_present_never_allocate_above_cap() {
     assert_eq!(APPLE_TBDR_RETAINED_MAX_BYTES, 8 << 20);
     let popover = spec((800, 600), rune_gpu::TextureFormat::Bgra8Unorm, true); // 1.83 MiB
     let retina_1280 = spec((2560, 1640), rune_gpu::TextureFormat::Bgra8Unorm, true); // 16.02 MiB
     let uhd_4k = spec((3840, 2160), rune_gpu::TextureFormat::Bgra8Unorm, true); // 31.64 MiB
     let policy = RetainedDamagePolicy::AppleTbdr;
 
+    let over_cap = spec((8192, 2160), rune_gpu::TextureFormat::Bgra8Unorm, true);
     assert!(!policy.exceeds_cap_for(popover.size, popover.format)
-        && policy.exceeds_cap_for(retina_1280.size, retina_1280.format)
-        && policy.exceeds_cap_for(uhd_4k.size, uhd_4k.format));
-    for big_target in [retina_1280, uhd_4k] {
+        && policy.exceeds_cap_for(over_cap.size, over_cap.format));
+    for big_target in [retina_1280, uhd_4k, over_cap] {
+        if !policy.exceeds_cap_for(big_target.size, big_target.format) {
+            continue;
+        }
         let mut big = RetainedState::Cold;
         for _ in 0..3 {
             assert_eq!(big.step_with_policy(arm_synthetic(big_target), policy).0, RetainedEffect::None);
@@ -1047,7 +1079,8 @@ fn large_damage_opt_in_lifts_only_apple_tbdr_cap_and_preserves_defaults() {
     let studio_5k = spec((5120, 2880), rune_gpu::TextureFormat::Bgra8Unorm, true); // ~56.3 MiB
     let opted_in = RetainedDamagePolicy::AppleTbdr.with_large_damage_opt_in(true);
     for target in [air_2x, studio_5k] {
-        assert!(RetainedDamagePolicy::AppleTbdr.exceeds_cap_for(target.size, target.format));
+        assert_eq!(RetainedDamagePolicy::AppleTbdr.exceeds_cap_for(target.size, target.format),
+            !cfg!(all(target_os = "macos", target_arch = "aarch64")));
         assert!(!opted_in.exceeds_cap_for(target.size, target.format));
         let mut st = RetainedState::Cold;
         assert_eq!(st.step_with_policy(arm_px(target, 64), opted_in).0, RetainedEffect::PrimeDirect);

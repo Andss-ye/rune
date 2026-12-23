@@ -1,8 +1,8 @@
 //! Adapter-aware retained-damage gating policy for the full-window `"last frame"` texture.
 //!
-//! - **Apple Silicon TBDR and `wasm32`** (`RetainedDamagePolicy::AppleTbdr`): skips `> 8 MiB`
-//!   targets (saving `20.7–41.4 MiB` on full Retina windows while keeping `<= 8 MiB` popups/aux
-//!   windows on 2-frame priming) and releases `Behind` textures after `16` whole frames.
+//! - **Apple Silicon TBDR and `wasm32`** (`RetainedDamagePolicy::AppleTbdr`): caps retained
+//!   textures at 64 MiB on Apple Silicon macOS and 8 MiB elsewhere, and releases `Behind`
+//!   textures after `16` whole frames.
 //! - **Mobile Vulkan / GLES TBDR GPUs** (`RetainedDamagePolicy::MobileTbdr`, e.g. Android and
 //!   Qualcomm Adreno / ARM Mali / Immortalis / PowerVR / Samsung Xclipse): skips `> 32 MiB`
 //!   targets, gates `> 8 MiB` non-scroll partial frames behind `8` consecutive small-area
@@ -134,7 +134,7 @@ pub enum RetainedDamagePolicy {
     /// Discrete GPU policy: skips retained `"last frame"` partial-damage diffing/allocation and
     /// CPU occlusion culling across all target sizes so frames draw whole directly on the GPU.
     Disabled,
-    /// Apple Silicon TBDR and `wasm32` policy: skips `> 8 MiB` targets (keeping `<= 8 MiB`
+    /// Apple Silicon TBDR and `wasm32` policy: skips targets above the platform cap (keeping `<= 8 MiB`
     /// popups/aux windows on 2-frame priming) and releases `Behind` textures after `16` whole
     /// frames.
     AppleTbdr,
@@ -226,7 +226,7 @@ impl RetainedDamagePolicy {
         matches!(self, Self::Disabled)
     }
 
-    /// Lifts [`Self::AppleTbdr`]'s `8 MiB` surface-size cap to [`Self::Standard`] when a window
+    /// Lifts [`Self::AppleTbdr`]'s surface-size cap by selecting [`Self::Standard`] when a window
     /// explicitly opts into retaining partial-damage backing textures on large surfaces.
     ///
     /// Returns `self` unchanged when `opt_in` is `false` or for every other policy
@@ -247,7 +247,9 @@ impl RetainedDamagePolicy {
     pub fn exceeds_cap_for(self, size: (u32, u32), format: rune_gpu::TextureFormat) -> bool {
         match self {
             Self::Disabled => true,
-            Self::AppleTbdr => RetainedSpec::exceeds_apple_tbdr_cap_for(size, format),
+            Self::AppleTbdr => {
+                RetainedSpec::logical_bytes_for(size, format) > apple_tbdr_retained_cap()
+            }
             Self::MobileTbdr => {
                 RetainedSpec::logical_bytes_for(size, format) > MOBILE_TBDR_RETAINED_MAX_BYTES
             }
@@ -317,20 +319,24 @@ impl RetainedDamagePolicy {
 /// `x86_64` Intel/AMD Macs).
 pub const IS_APPLE_SILICON_TBDR: bool = cfg!(all(target_vendor = "apple", target_arch = "aarch64"));
 
-/// Whether this build enables the Apple Silicon TBDR / `wasm32` retained-damage policy
-/// (`> 8 MiB` bypass and 16-frame `Behind` release).
+/// Whether this build enables the Apple Silicon TBDR / `wasm32` retained-damage policy.
 pub const USE_TBDR_RETAINED_GATE: bool = cfg!(any(
     all(target_vendor = "apple", target_arch = "aarch64"),
     target_arch = "wasm32"
 ));
 const _: () = assert!(!IS_APPLE_SILICON_TBDR || USE_TBDR_RETAINED_GATE);
 
-/// Maximum logical byte size (`width * height * bpp`) of the full-window `"last frame"`
-/// partial-damage texture allowed on Apple Silicon TBDR GPUs (`8 MiB`).
-///
-/// Keeps `<= 8 MiB` popups/panels on 2-frame priming while full Retina windows (`> 8 MiB`) draw
-/// whole directly in Apple TBDR tile SRAM with `0 B` retained-damage VRAM.
+/// Baseline logical byte cap for Apple TBDR retention on non-macOS targets.
 pub const APPLE_TBDR_RETAINED_MAX_BYTES: u64 = 8 << 20;
+
+/// Effective logical byte cap for the full-window retained texture.
+pub(super) const fn apple_tbdr_retained_cap() -> u64 {
+    if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        64 << 20
+    } else {
+        APPLE_TBDR_RETAINED_MAX_BYTES
+    }
+}
 
 /// Maximum logical byte size allowed on mobile Vulkan/GLES TBDR GPUs (`32 MiB`).
 pub const MOBILE_TBDR_RETAINED_MAX_BYTES: u64 = 32 << 20;
