@@ -18,6 +18,8 @@
     Untouched,
     /// Only wheel/trackpad scroll events arrived (still disqualifies `LoopOnly`, may allow `PoseOnly`).
     WheelOnly,
+    /// Only unpressed pointer moves arrived (still forces a full runtime step).
+    HoverOnly,
     /// Any other input, wake, resize, focus, or request arrived (always wins -> `Full`).
     Other,
 }
@@ -37,9 +39,19 @@ impl LoopFrame {
     /// loop-only eligibility is unchanged, while preserving `WheelOnly` distinction for `PoseOnly`
     /// unless any other event also touched the window.
     #[doc(hidden)] pub fn touched_wheel(&mut self) {
-        if self.touch == TouchKind::Untouched {
-            self.touch = TouchKind::WheelOnly;
-        }
+        self.touch = match self.touch {
+            TouchKind::Untouched => TouchKind::WheelOnly,
+            TouchKind::HoverOnly => TouchKind::Other,
+            touch => touch,
+        };
+    }
+
+    #[doc(hidden)] pub fn touched_hover(&mut self) {
+        self.touch = match self.touch {
+            TouchKind::Untouched => TouchKind::HoverOnly,
+            TouchKind::WheelOnly => TouchKind::Other,
+            touch => touch,
+        };
     }
 
     /// Whether nothing external has touched this window since its last frame.

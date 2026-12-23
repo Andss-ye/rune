@@ -429,7 +429,7 @@ impl FrameHost for WindowFrame<'_> {
             || self.resizing
             || self.host.win.as_ref().is_some_and(|l| !l.timer_frame.is_idle());
         self.note_settle_pace_begin(external_wake);
-        self.select_quiet_or_draw(tracing, untouched, app_wake_pending, native_blocking, window_frame_pending, frame_moving, urgent_admitted)
+        self.select_quiet_or_draw(tracing, touch, app_wake_pending, native_blocking, window_frame_pending, frame_moving, urgent_admitted)
     }
 
     fn before_acquire(&mut self) {
