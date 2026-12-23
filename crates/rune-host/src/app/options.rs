@@ -49,7 +49,7 @@ impl<S: 'static> App<S> {
         /// says which encoding its passes must match.
         srgb_blend(enabled: bool) => runtime.srgb_blend;
         /// Opts this window into retaining a full-window `"last frame"` partial-damage texture
-        /// above Apple Silicon's default `8 MiB` cap (default `false`).
+        /// above the default Apple TBDR cap (default `false`).
         ///
         /// Useful for large Retina windows with continuous small-area updates (such as a moving
         /// playback head) where spending the extra framebuffer memory avoids redrawing the whole

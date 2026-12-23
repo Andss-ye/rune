@@ -6,6 +6,7 @@ license.workspace = true
 description = "Direct GPU backends (Metal, DX12, Vulkan, WebGPU, Noop), adapter selection, and pure-data WGSL compiler hook table for Rune."
 
 [features]
+frame-profile = []
 default = ["effects-shaders", "metal-backend", "metal-wgsl-compiler", "uber-shaders", "wgsl-compiler"]
 # macOS and iOS: Rune's direct native Metal backend. Enabled by `default`; `default-features = false`
 # leaves it off so library crates stay backend-neutral, so Apple GPU apps must enable `metal-backend`

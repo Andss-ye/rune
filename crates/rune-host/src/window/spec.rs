@@ -643,7 +643,7 @@ impl<S: 'static> WindowSpec<S> {
         /// Requests an explicit swap-chain presentation mode (`wgpu::PresentMode`), like
         /// [`App::present_mode`].
         present_mode(mode: rune_gpu::PresentMode);
-        /// Opts into retaining partial-damage backing above Apple Silicon's `8 MiB` cap, like [`App::retain_large_damage`].
+        /// Opts into retaining partial-damage backing above the default Apple TBDR cap, like [`App::retain_large_damage`].
         retain_large_damage(enabled: bool);
         /// Keep this window's layout reads across launches, like `App::layout_seed`.
         layout_seed(seed: Option<crate::LayoutSeed>, keep: impl FnMut(crate::LayoutSeed) + 'static);

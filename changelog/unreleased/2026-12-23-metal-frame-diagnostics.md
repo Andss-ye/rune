@@ -1,0 +1,1 @@
+- Frame profiling now records drawable size, format, and backing scale in `RUNE_FRAME_LOG` and writes Metal command-buffer GPU execution durations to its `.metal.jsonl` sidecar.

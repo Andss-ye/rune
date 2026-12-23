@@ -6,6 +6,17 @@ use std::sync::Arc;
 use super::pace::transactional_pace_target;
 use super::{FrameEntry, KEEP_RECENT, Keep, TextureUses};
 
+#[cfg(feature = "frame-profile")]
+#[test]
+fn metal_gpu_exec_ns_preserves_missing_timing() {
+    use super::profile::gpu_exec_ns;
+
+    assert_eq!(gpu_exec_ns(1000.0, 1000.004), Some(4_000_000));
+    assert_eq!(gpu_exec_ns(0.0, 0.0), None);
+    assert_eq!(gpu_exec_ns(10.0, 9.0), None);
+    assert_eq!(gpu_exec_ns(10.0, f64::INFINITY), None);
+}
+
 #[test]
 fn keep_coalesces_repeated_objects_and_resets_on_clear() {
     let mut keep = Keep::with_capacity(16);

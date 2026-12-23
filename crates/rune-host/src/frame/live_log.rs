@@ -177,6 +177,12 @@ impl Stamp {
         .map(|ns| ns as u64)
 }
 
+#[doc(hidden)] pub struct Drawable {
+    pub size: [u32; 2],
+    pub format: rune_gpu::TextureFormat,
+    pub scale: f64,
+}
+
 /// One drawn frame's stage boundaries and counts.
 #[doc(hidden)] pub struct Frame {
     /// The draw began: a timer's frame builds before it takes a drawable (prebuild).
@@ -193,6 +199,7 @@ impl Stamp {
     #[doc(hidden)] pub nodes: usize,
     #[doc(hidden)] pub shaped: u32,
     #[doc(hidden)] pub instances: usize,
+    #[doc(hidden)] pub drawable: Option<Drawable>,
     #[doc(hidden)] pub animating: bool,
     #[doc(hidden)] pub why: u16,
     /// Why the window draws another frame: motion, a window frame moving, a commit due, a
@@ -263,6 +270,13 @@ impl Stamp {
     });
     // Apart from the rest: one more key there passes `json!`'s recursion limit.
     let mut line = line;
+    if let Some(drawable) = f.drawable {
+        line["drawable"] = rune_json::json!({
+            "size": drawable.size,
+            "format": format!("{:?}", drawable.format),
+            "scale": drawable.scale,
+        });
+    }
     line["looped"] = rune_json::json!(f.looped);
     line["loop_why"] = rune_json::json!(f.loop_why);
     let pacing_skips = PACING_SKIPS.replace([0; 4]);

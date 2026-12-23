@@ -737,7 +737,7 @@ impl<T: 'static> OverlaySpec<T> {
         self
     }
 
-    /// Opts this overlay into retaining partial-damage backing above Apple Silicon's `8 MiB` cap
+    /// Opts this overlay into retaining partial-damage backing above the default Apple TBDR cap
     /// (default `false`), like [`App::retain_large_damage`](crate::App::retain_large_damage).
     pub fn retain_large_damage(mut self, enabled: bool) -> Self {
         self.retain_large_damage = enabled;
