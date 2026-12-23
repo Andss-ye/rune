@@ -3,9 +3,9 @@
 //! Requiring two consecutive matching eligible partial-damage frames before allocating `"last frame"`
 //! (`Cold -> Priming -> Primed -> Behind -> Current`) keeps sparse boot updates, single post-rest
 //! notifications, and whole-frame resize/scroll bursts from allocating or pinning a full-viewport
-//! GPU texture. On Apple Silicon TBDR and `wasm32`, viewports above `8 MiB` stay `Cold` and draw
-//! whole directly in TBDR tile SRAM with `0 B` retained VRAM (keeping `<= 8 MiB` popups on 2-frame
-//! priming), while cold `1 px` synthetic-present empty-damage frames never allocate `"last frame"`.
+//! GPU texture. On Apple Silicon TBDR and `wasm32`, surfaces above the platform cap stay
+//! `Cold` and draw directly without retained VRAM. Cold synthetic-present empty-damage frames
+//! never allocate `"last frame"`.
 
 use super::hazards::RetainedHazards;
 use rune_core::time::Instant;

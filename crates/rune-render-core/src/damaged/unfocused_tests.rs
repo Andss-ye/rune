@@ -229,7 +229,7 @@ fn unfocused_renderer_short_circuits_arm_damage_culled_and_arm_loop_with_unfocus
     assert!(!renderer.uploads.occlusion.is_disabled());
     assert_eq!(renderer.damage_size_cap_reason((5120, 2696), format), None);
     super::super::lock(&renderer.damage).policy = RetainedDamagePolicy::AppleTbdr;
-    assert_eq!(renderer.damage_size_cap_reason((5120, 2696), format), Some("apple tbdr size"));
+    assert_eq!(renderer.damage_size_cap_reason((8192, 2160), format), Some("apple tbdr size"));
     assert_eq!(renderer.damage_size_cap_reason(size, format), None);
     renderer.set_retained_damage_policy(RetainedDamagePolicy::Disabled);
     assert_eq!(renderer.retained_damage_policy(), RetainedDamagePolicy::Disabled);
