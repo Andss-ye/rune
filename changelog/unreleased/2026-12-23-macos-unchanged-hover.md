@@ -1,0 +1,1 @@
+- macOS hover-only input now steps before acquiring a Metal drawable, skipping presentation when the canvas is unchanged.

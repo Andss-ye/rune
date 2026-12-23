@@ -321,7 +321,17 @@ pub fn is_subpixel_scroll_hover_jitter(rt: &crate::runtime::RuntimeCore, x: f32,
     let redraw = changed || drag_out.is_some();
     if redraw {
         timer_frame.no_longer_quiet();
-        loop_frame.touched();
+        let rt = app.rt();
+        if cfg!(target_os = "macos")
+            && drag_out.is_none()
+            && !rt.any_button_down()
+            && !rt.has_active_pointer_interaction()
+            && !rt.touching()
+        {
+            loop_frame.touched_hover();
+        } else {
+            loop_frame.touched();
+        }
     }
     (redraw, drag_out)
 }

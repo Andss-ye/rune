@@ -1,8 +1,10 @@
 //! Step-before-acquire (`Gate::QuietTimer`) frame helpers for resting timers, resting
-//! producer-only app wakes (`QuietOrigin::App`), and untouched `DisplayTick` wakes (`WindowFrame`),
+//! producer-only app wakes (`QuietOrigin::App`), untouched `DisplayTick` wakes, and pure hover input,
 //! shared with `draw/frame.rs` and `draw/quiet_app.rs`.
 
 use super::*;
+use crate::window::surface::TouchKind;
+use rune_runtime::runtime::input::action::Action;
 
 thread_local! {
     static LOOP_PATCHED_SCRATCH: std::cell::RefCell<Vec<u32>> =
@@ -192,22 +194,34 @@ thread_local! {
 ) -> bool {
     let virtual_fill_sole = rt.virtual_fill_sole_pending();
     host_ready
-        && frame_decision != crate::window::surface::FrameDecision::PoseOnly
-        && !rt.has_active_scroll_coast()
-        && !rt.paint.has_compositor_markers()
-        && rt.live_visible()
         && !rt.has_pending_input()
         && (!rt.stale() || virtual_fill_sole)
+        && quiet_pre_acquire_runtime_eligible(rt, frame_decision, renderer_srgb)
+}
+
+fn quiet_pre_acquire_runtime_eligible(
+    rt: &RuntimeCore,
+    frame_decision: crate::window::surface::FrameDecision,
+    renderer_srgb: bool,
+) -> bool {
+    frame_decision != crate::window::surface::FrameDecision::PoseOnly
+        && quiet_app::quiet_gate_runtime_eligible(rt)
         && !rt.live_pending()
-        && !rt.has_pending_frame_captures()
-        && !rt.has_pending_subtree_captures()
-        && !rt.has_pending_after_presented()
         && renderer_srgb == rt.srgb_blend()
+}
+
+fn only_queued_hover(rt: &RuntimeCore) -> bool {
+    let queue = &rt.frame.queue;
+    !queue.is_empty()
+        && !rt.touching()
+        && !rt.any_button_down()
+        && !rt.has_active_pointer_interaction()
+        && queue.iter().all(|action| matches!(action, Action::PointerMove(..) | Action::Hover(..) | Action::HoverChange(..)))
 }
 
 /// Explicit pre-acquire `quiet_tick` mode for one window frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[doc(hidden)] pub enum QuietTick { #[default] Off, Active, SoleVirtualFill }
+#[doc(hidden)] pub enum QuietTick { #[default] Off, Active, SoleVirtualFill, Hover }
 impl QuietTick { #[inline] #[doc(hidden)] pub const fn is_active(self) -> bool { !matches!(self, Self::Off) } }
 
 /// Pacing and redraw action selected by [`settle_unchanged_core`] after an unchanged
@@ -307,7 +321,7 @@ impl WindowFrame<'_> {
     #[doc(hidden)] pub fn select_quiet_or_draw(
         &mut self,
         tracing: bool,
-        untouched: bool,
+        touch: TouchKind,
         app_wake_pending: bool,
         native_blocking: bool,
         window_frame_pending: bool,
@@ -327,10 +341,6 @@ impl WindowFrame<'_> {
         let quiet_native_blocking = self.host.win.as_ref().is_some_and(|l| self.macos_quiet_native_blocking(l));
         #[cfg(not(target_os = "macos"))]
         let quiet_native_blocking = native_blocking;
-        // Only a timer or proven resting producer-only app invalidation woke the window, or an
-        // untouched `DisplayTick` arrived with no new input/app work: step before acquiring a
-        // drawable so an unchanged frame (0 px movement) never calls `nextDrawable()` or presents
-        // a duplicate frame.
         let quiet_timer_or_app = self.quiet_gate_eligible(
             quiet_origin,
             hidden,
@@ -343,54 +353,73 @@ impl WindowFrame<'_> {
             urgent_admitted,
         );
         let quiet_tick = if quiet_timer_or_app {
-            false
+            QuietTick::Off
         } else {
             let virtual_clock = self.host.virtual_clock_enabled();
             if let (Some(l), Some((_, renderer))) = (self.host.win.as_ref(), self.host.gpu.as_ref())
             {
-                quiet_tick_eligible(
-                    self.host.app.rt(),
+                let host_ready = !app_wake_pending
+                    && !urgent_admitted
+                    && !hidden
+                    && !self.resizing
+                    && (!live_resize || self.quiet_surface_matches_window(l))
+                    && !tracing
+                    && !virtual_clock
+                    && !quiet_native_blocking
+                    && l.surface_ok
+                    && l.swap_generation() != 0
+                    && Presented::has_shown(&l.presented)
+                    && !self.host.app.compositor_animating()
+                    && !self.host.app.compositor_draws_own()
+                    && !window_frame_pending
+                    && !frame_moving
+                    && !(self.host.wide_color_depth != self.host.app.rt().wide_color_depth()
+                        && crate::window::is_wide_color_config(&l.config));
+                let rt = self.host.app.rt();
+                let srgb = renderer.srgb_blend();
+                if host_ready
+                    && touch == TouchKind::HoverOnly
+                    && !live_resize
+                    && !renderer.async_pipelines_pending()
+                    && !self.host.in_unsolicited_os_paint()
+                    && self.may_skip_native_present(l)
+                    && self.quiet_surface_matches_window(l)
+                    && !self.host.app.has_updates()
+                    && self.host.after_presented.is_empty()
+                    && self.host.subtree_readbacks.is_empty()
+                    && quiet_pre_acquire_runtime_eligible(rt, self.state.frame_decision, srgb)
+                    && only_queued_hover(rt)
+                {
+                    QuietTick::Hover
+                } else if quiet_tick_eligible(
+                    rt,
                     self.state.frame_decision,
-                    untouched
-                        && !app_wake_pending
-                        && !urgent_admitted
-                        && !hidden
-                        && !self.resizing
-                        && (!live_resize || self.quiet_surface_matches_window(l))
-                        && !tracing
-                        && !virtual_clock
-                        && !quiet_native_blocking
-                        && l.surface_ok
-                        && l.swap_generation() != 0
-                        && Presented::has_shown(&l.presented)
-                        && !self.host.app.compositor_animating()
-                        && !self.host.app.compositor_draws_own()
-                        && !window_frame_pending
-                        && !frame_moving
+                    host_ready && touch == TouchKind::Untouched
                         && ((self.from_display_tick && self.may_skip_native_present(l))
                             || (!renderer.async_pipelines_pending()
                                 && self.desktop_quiet_redraw(l))
                             || (self.host.app.rt().virtual_fill_sole_pending()
                                 && self.may_skip_native_present(l)
-                                && !self.host.in_unsolicited_os_paint()))
-                        && !(self.host.wide_color_depth != self.host.app.rt().wide_color_depth()
-                            && crate::window::is_wide_color_config(&l.config)),
-                    renderer.srgb_blend(),
-                )
+                                && !self.host.in_unsolicited_os_paint())),
+                    srgb,
+                ) {
+                    if rt.virtual_fill_sole_pending() { QuietTick::SoleVirtualFill }
+                    else { QuietTick::Active }
+                } else {
+                    QuietTick::Off
+                }
             } else {
-                false
+                QuietTick::Off
             }
         };
         let Some(l) = self.host.win.as_mut() else {
             return Gate::Skip;
         };
-        if (quiet_timer_or_app || quiet_tick)
+        if (quiet_timer_or_app || quiet_tick.is_active())
             && self.state.frame_decision != crate::window::surface::FrameDecision::PoseOnly
         {
             self.state.quiet_origin = quiet_timer_or_app.then_some(quiet_origin).flatten();
-            self.state.quiet_tick = if !quiet_tick { QuietTick::Off }
-                else if self.host.app.rt().virtual_fill_sole_pending() { QuietTick::SoleVirtualFill }
-                else { QuietTick::Active };
+            self.state.quiet_tick = quiet_tick;
             #[cfg(target_os = "macos")]
             if !self.state.live_resize { l.set_live_resize(false); }
             l.backoff_step(BackoffEvent::Lapsed);
@@ -476,7 +505,11 @@ impl WindowFrame<'_> {
                 .is_some_and(|l| l.native.under_alpha.opaque_due(now));
         #[cfg(not(target_os = "windows"))]
         let opaque_due = false;
-        let step_mode = quiet_step_passive_shape_mode(self.host.app.rt(), opaque_due);
+        let step_mode = if self.state.quiet_tick == QuietTick::Hover {
+            crate::el::PassiveShapeMode::Live
+        } else {
+            quiet_step_passive_shape_mode(self.host.app.rt(), opaque_due)
+        };
         let (animating, dt) = crate::runtime::RuntimeCore::with_passive_shape_mode_in(
             self,
             |h| h.host.app.rt_mut(),
@@ -547,6 +580,11 @@ impl WindowFrame<'_> {
         else {
             return false;
         };
+        if self.state.quiet_tick == QuietTick::Hover
+            && (!self.host.after_presented.is_empty() || !self.host.subtree_readbacks.is_empty())
+        {
+            return false;
+        }
         self.check_shown_unchanged(l, renderer, self.state.quiet_tick == QuietTick::SoleVirtualFill)
     }
 
@@ -748,6 +786,10 @@ impl WindowFrame<'_> {
         crate::marks::mark_once(&FIRST_BUILD, "frame.first.build");
     }
 }
+
+#[cfg(test)]
+#[path = "quiet_hover_tests.rs"]
+mod hover_tests;
 
 /// Stamps canonical execution path, pacing code, and paint-pass count before
 /// `FrameReports::unchanged`, matching `settle_window_frame`.
