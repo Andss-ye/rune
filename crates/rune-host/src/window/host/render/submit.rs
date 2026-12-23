@@ -45,6 +45,14 @@ use super::*;
         pose_only,
         ..
     } = prepared;
+    #[cfg(feature = "frame-profile")]
+    if profile.entry.is_some() {
+        profile.drawable = host.win.as_ref().map(|l| crate::frame::live_log::Drawable {
+            size: [frame.texture.width(), frame.texture.height()],
+            format: frame.texture.format(),
+            scale: l.window.scale_factor(),
+        });
+    }
     if host.poll_device_for_terminal_loss()
         || host.gpu.as_ref().is_none_or(|(gpu, _)| gpu.is_lost())
     {

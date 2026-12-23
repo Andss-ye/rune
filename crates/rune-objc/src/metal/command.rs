@@ -2,6 +2,7 @@
 //! [`MTLCommandEncoder`], [`MTLDrawable`], [`MTLEvent`], and [`MTLSharedEvent`].
 
 use crate::cf::CFTimeInterval;
+use crate::RcBlock;
 use crate::msg_send;
 use crate::retained::Retained;
 use crate::runtime::{AnyObject, BOOL, NSUInteger, from_objc_bool};
@@ -175,6 +176,26 @@ impl MTLCommandBuffer {
     pub fn status(&self) -> MTLCommandBufferStatus {
         // SAFETY: `self` is a valid `MTLCommandBuffer`.
         unsafe { msg_send![self.as_objc_ptr(), status] }
+    }
+
+    /// GPU execution timestamps in seconds, both zero until available.
+    #[inline]
+    pub fn gpu_times(&self) -> (CFTimeInterval, CFTimeInterval) {
+        // SAFETY: `self` is a valid `MTLCommandBuffer`; both selectors return a double.
+        unsafe {
+            (msg_send![self.as_objc_ptr(), GPUStartTime], msg_send![self.as_objc_ptr(), GPUEndTime])
+        }
+    }
+
+    /// Reports GPU timestamps after completion. Call before committing the buffer.
+    pub fn on_gpu_times(&self, report: impl Fn(CFTimeInterval, CFTimeInterval) + Send + Sync + 'static) {
+        let block = RcBlock::new(move |cb: std::ptr::NonNull<MTLCommandBuffer>| {
+            // SAFETY: Metal supplies the still-live command buffer.
+            let (start, end) = unsafe { cb.as_ref() }.gpu_times();
+            report(start, end);
+        });
+        // SAFETY: Metal copies the block; the closure holds only owned thread-safe state.
+        unsafe { self.add_completed_handler(block.as_ptr()); }
     }
 
     /// Returns the retained `NSError` if execution failed.
