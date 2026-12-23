@@ -328,14 +328,33 @@ impl WindowScriptSession for WindowScriptCore {
         now: Instant,
         target: &mut dyn WindowScriptTarget,
     ) -> WindowScriptTurn {
-        self.replay(now, |e, last_down, drag_target| {
+        let mut hover_redraw = false;
+        let mut other_redraw = false;
+        let mut turn = self.replay(now, |e, last_down, drag_target| {
             let at = super::events::script_point(target.rt(), e, last_down, drag_target)?;
+            let rt = target.rt();
+            if cfg!(target_os = "macos")
+                && matches!(e.kind, Kind::Move)
+                && !super::events::point_outside_viewport(rt, at)
+                && !rt.any_button_down()
+                && !rt.has_active_pointer_interaction()
+                && !rt.touching()
+            {
+                hover_redraw |= target.hover_move(at.0, at.1);
+                return Ok((at, true));
+            }
             let mut handled = false;
             target.with_driver(&mut |rt, driver| {
                 handled = super::events::script_input_at(rt, driver, &e.kind, at, Some(e.t));
             });
+            other_redraw |= handled;
             Ok((at, handled))
-        })
+        });
+        if hover_redraw && other_redraw {
+            target.other_input();
+        }
+        turn.ran = hover_redraw || other_redraw;
+        turn
     }
 }
 

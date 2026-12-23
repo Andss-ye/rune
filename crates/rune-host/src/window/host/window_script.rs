@@ -42,15 +42,31 @@ impl WindowScript {
     super::tooling_hooks::open_window_script(args, created).map(WindowScript)
 }
 
-struct AppScriptTarget<'a>(&'a mut dyn super::WindowApp);
+struct AppScriptTarget<'a> {
+    app: &'a mut dyn super::WindowApp,
+    win: Option<&'a mut crate::window::surface::Win>,
+}
 
 impl WindowScriptTarget for AppScriptTarget<'_> {
     fn rt(&self) -> &RuntimeCore {
-        self.0.rt()
+        self.app.rt()
+    }
+
+    fn hover_move(&mut self, x: f32, y: f32) -> bool {
+        let Some(win) = self.win.as_mut() else { return false };
+        super::events::cursor_moved_core(
+            self.app, &mut win.timer_frame, &mut win.loop_frame, x, y,
+        ).0
+    }
+
+    fn other_input(&mut self) {
+        if let Some(win) = self.win.as_mut() {
+            win.loop_frame.touched();
+        }
     }
 
     fn with_driver(&mut self, f: &mut dyn FnMut(&mut RuntimeCore, &mut dyn AppDriver)) {
-        self.0.with_driver(f);
+        self.app.with_driver(f);
     }
 }
 
@@ -62,7 +78,7 @@ impl super::Host {
         let Some(script) = self.window_script.as_mut() else {
             return;
         };
-        let mut target = AppScriptTarget(&mut *self.app);
+        let mut target = AppScriptTarget { app: &mut *self.app, win: self.win.as_mut() };
         let turn = script.0.replay_due(now, &mut target);
         if !turn.lines.is_empty() {
             let mut out = std::io::stdout().lock();
@@ -71,10 +87,8 @@ impl super::Host {
             }
             out.flush().ok();
         }
-        if turn.ran
-            && let Some(w) = &mut self.win
-        {
-            w.request_redraw();
+        if turn.ran && let Some(win) = self.win.as_mut() {
+            win.request_redraw();
         }
     }
 }

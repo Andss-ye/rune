@@ -1,0 +1,1 @@
+- macOS window scripts now use native hover redraw decisions for unpressed pointer movement.

@@ -199,6 +199,43 @@ fn a_turn_prints_marks_done_and_errors_with_both_times() {
 }
 
 #[test]
+#[cfg(target_os = "macos")]
+fn window_script_hover_uses_native_redraw_decision() {
+    struct Target<'a> {
+        rt: &'a RuntimeCore,
+        points: Vec<(f32, f32)>,
+    }
+    impl WindowScriptTarget for Target<'_> {
+        fn rt(&self) -> &RuntimeCore { self.rt }
+        fn hover_move(&mut self, x: f32, y: f32) -> bool {
+            self.points.push((x, y));
+            x == 20.0
+        }
+        fn other_input(&mut self) { panic!("hover-only turn"); }
+        fn with_driver(&mut self, _: &mut dyn FnMut(&mut RuntimeCore, &mut dyn AppDriver)) {
+            panic!("window hover must not use headless input dispatch");
+        }
+    }
+    let rt = crate::runtime::Runtime::new(
+        (), |_, _| crate::el(), (100.0, 80.0), crate::runtime::Env::new(true, 1.0),
+    );
+    let mut target = Target { rt: rt.core(), points: Vec::new() };
+    let mut s = script(rune_json::json!([
+        {"t": 0.0, "type": "move", "x": 10, "y": 10},
+        {"t": 0.1, "type": "move", "x": 20, "y": 10},
+        {"t": 0.2, "type": "move", "x": 10, "y": 10}
+    ]));
+    let t0 = crate::time::now();
+    s.start(t0);
+    assert!(!s.replay_due(t0, &mut target).ran);
+    assert!(s.replay_due(t0 + secs(0.1), &mut target).ran);
+    let last = s.replay_due(t0 + secs(0.3), &mut target);
+    assert!(!last.ran);
+    assert!(last.lines[0].starts_with("rune-script-done"));
+    assert_eq!(target.points, [(10.0, 10.0), (20.0, 10.0), (10.0, 10.0)]);
+}
+
+#[test]
 fn events_land_where_a_headless_run_lands_them() {
     // Both hosts resolve through `script_point`: an element's centre, a point over the zoom,
     // an offset from the last press, and the pointer for a wheel without a point.
