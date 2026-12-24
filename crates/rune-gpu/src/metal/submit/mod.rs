@@ -4,6 +4,8 @@
 mod encoders;
 mod pace;
 mod retire;
+#[cfg(feature = "frame-profile")]
+mod profile;
 
 #[cfg(test)]
 mod tests;

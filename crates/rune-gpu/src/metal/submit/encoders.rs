@@ -193,6 +193,8 @@ impl Shared {
     pub(in super::super) fn commit_pending(&self, st: &mut State, mut pending: Pending) {
         pending.keep.stamp_submit_with_pool(pending.value, Some(&self.pool));
         pending.cb.encode_signal_event(&self.event, pending.value);
+        #[cfg(feature = "frame-profile")]
+        super::profile::log_completion(&pending, self.device_id());
         pending.cb.commit();
         let value = pending.value;
         st.retire.push_back(pending);

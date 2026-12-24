@@ -34,6 +34,8 @@ static FIRST_ENCODED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicB
 #[derive(Default)]
 #[doc(hidden)] pub struct FrameProfile {
     #[cfg(feature = "frame-profile")]
+    drawable: Option<crate::frame::live_log::Drawable>,
+    #[cfg(feature = "frame-profile")]
     #[doc(hidden)] pub loop_why: Option<&'static str>,
     #[cfg(feature = "frame-profile")]
     #[doc(hidden)] pub whole_why: Option<&'static str>,
@@ -207,6 +209,7 @@ impl FrameProfile {
                 nodes: rt.semantic_view().live_len(),
                 shaped: rt.stats.shaped,
                 instances: rt.instances.len(),
+                drawable: self.drawable.take(),
                 animating,
                 why: rt.take_commit_why(),
                 next: 0,
