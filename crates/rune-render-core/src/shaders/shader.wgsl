@@ -769,7 +769,19 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
                         c = image_sample_clamped(uv_pos, lo, hi, true);
                         tapped = opaque || c.a >= 1.0;
                     }
-                    if (!tapped) {
+                    if (tinted && wrap == 3u) {
+                        let local = uv_pos - vec2<f32>(0.5);
+                        let base = floor(local);
+                        let f = local - base;
+                        let b = vec2<i32>(base);
+                        let t0 = vec2<i32>(wrap_texel(b.x, dim.x, 3u), wrap_texel(b.y, dim.y, 3u));
+                        let t1 = select(t0 + vec2<i32>(1), vec2<i32>(0), t0 + vec2<i32>(1) == dim);
+                        let a00 = textureLoad(images, lo + t0, 0).a;
+                        let a10 = textureLoad(images, lo + vec2<i32>(t1.x, t0.y), 0).a;
+                        let a01 = textureLoad(images, lo + vec2<i32>(t0.x, t1.y), 0).a;
+                        let a11 = textureLoad(images, lo + t1, 0).a;
+                        c = vec4<f32>(0.0, 0.0, 0.0, mix(mix(a00, a10, f.x), mix(a01, a11, f.x), f.y));
+                    } else if (!tapped) {
                         // Bilinear in the frame's blend space, clamped/wrapped to the slot's own texels.
                         let local = uv_pos - vec2<f32>(0.5);
                         let base = floor(local);

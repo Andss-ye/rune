@@ -1,0 +1,1 @@
+- Render bilinear tinted repeat tiles using only the alpha channel, avoiding unnecessary colour conversion and redundant wrapping without changing the mask or tint.

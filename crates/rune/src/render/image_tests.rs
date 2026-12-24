@@ -5,6 +5,9 @@ use crate::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
 use crate::text::Atlas;
 use crate::{Cx, El, Env, Runtime, el};
 
+#[path = "image_repeat_tests.rs"]
+mod image_repeat_tests;
+
 #[cfg(not(target_arch = "wasm32"))]
 fn image_lock() -> std::sync::RwLockReadGuard<'static, ()> { super::image_upload_offthread_tests::lock_gpu_image_test_shared() }
 #[cfg(target_arch = "wasm32")]
