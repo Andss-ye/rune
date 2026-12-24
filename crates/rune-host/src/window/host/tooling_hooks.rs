@@ -175,6 +175,8 @@ mod desktop {
     ))]
     #[doc(hidden)] pub trait WindowScriptTarget {
         fn rt(&self) -> &RuntimeCore;
+        fn hover_move(&mut self, x: f32, y: f32) -> bool;
+        fn other_input(&mut self);
         fn with_driver(&mut self, f: &mut dyn FnMut(&mut RuntimeCore, &mut dyn AppDriver));
     }
 

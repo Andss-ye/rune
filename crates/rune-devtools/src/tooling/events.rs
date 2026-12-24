@@ -136,7 +136,7 @@ impl Kind {
     }
 }
 
-fn point_outside_viewport(rt: &crate::runtime::RuntimeCore, (x, y): (f32, f32)) -> bool {
+pub(super) fn point_outside_viewport(rt: &crate::runtime::RuntimeCore, (x, y): (f32, f32)) -> bool {
     let (vw, vh) = rt.viewport;
     vw > 0.0 && vh > 0.0 && !(x >= 0.0 && y >= 0.0 && x < vw && y < vh)
 }
