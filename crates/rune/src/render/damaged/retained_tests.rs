@@ -88,11 +88,12 @@ fn apple_tbdr_bypasses_retained_damage_above_8_mib_and_keeps_small_overlays_fast
     assert!(retina_5k.exceeds_apple_tbdr_cap());
     assert!(uhd_4k_hdr.exceeds_apple_tbdr_cap());
 
-    // Apple Silicon TBDR bypasses retained allocation on > 8 MiB Retina/4K/5K/HDR targets.
+    // Large-area arms on these targets stay cold even when the size cap allows retention.
     let mut st = RetainedState::Cold;
     for target in [macbook_air, macbook_pro_14, uhd_4k_sdr, retina_5k, uhd_4k_hdr] {
+        let full_px = u64::from(target.size.0) * u64::from(target.size.1);
         for _ in 0..3 {
-            let (effect, retired) = st.step_with_apple_tbdr(arm(target), true);
+            let (effect, retired) = st.step_with_apple_tbdr(arm_px(target, full_px), true);
             assert_eq!(effect, RetainedEffect::None);
             assert!(retired.is_none());
             assert!(matches!(st, RetainedState::Cold));
@@ -121,7 +122,7 @@ fn apple_tbdr_bypasses_retained_damage_above_8_mib_and_keeps_small_overlays_fast
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
-fn apple_tbdr_resize_above_32_mib_retires_existing_retained_texture_to_cold() {
+fn apple_tbdr_resize_above_cap_retires_existing_retained_texture_to_cold() {
     let Some(gpu) = Gpu::test_headless_or_noop() else { return };
     let tex = gpu.device.create_texture(&rune_gpu::TextureDescriptor {
         label: Some("apple-tbdr-retire-test"),
@@ -146,10 +147,10 @@ fn apple_tbdr_resize_above_32_mib_retires_existing_retained_texture_to_cold() {
     assert_eq!(st.step_with_apple_tbdr(RetainedEvent::FinishDraw { partial: false }, true).0, RetainedEffect::None);
     assert!(st.is_current());
 
-    let retina_5k = spec((5120, 2696), rune_gpu::TextureFormat::Bgra8Unorm, true);
-    let (effect, retired) = st.step_with_apple_tbdr(arm(retina_5k), true);
+    let oversized = spec((8192, 2160), rune_gpu::TextureFormat::Bgra8Unorm, true);
+    let (effect, retired) = st.step_with_apple_tbdr(arm(oversized), true);
     assert_eq!(effect, RetainedEffect::None);
-    assert!(retired.is_some(), "resizing onto a 5K Apple TBDR display must retire the smaller texture");
+    assert!(retired.is_some(), "resizing above the cap must retire the smaller texture");
     assert!(matches!(st, RetainedState::Cold));
 }
 
@@ -854,16 +855,18 @@ fn apple_tbdr_large_viewport_gates_on_8_small_area_frames_and_resets_on_large_or
     assert!(!air.is_small_area(over_20_pct));
     assert!(!air.is_small_area(0));
 
-    // AppleTbdr bypasses retained allocation on > 8 MiB targets (`APPLE_TBDR_RETAINED_MAX_BYTES`),
-    // so both 4K (31.64 MiB) and 2940×1847 (20.70 MiB) stay Cold even on tiny areas.
-    let uhd_4k = spec((3840, 2160), rune_gpu::TextureFormat::Bgra8Unorm, true);
+    let oversized = spec((8192, 2160), rune_gpu::TextureFormat::Bgra8Unorm, true);
     let mut apple_st = RetainedState::Cold;
     for _ in 0..=APPLE_TBDR_SMALL_AREA_FRAMES {
-        assert_eq!(apple_st.step_with_apple_tbdr(arm_px(uhd_4k, 128), true).0, RetainedEffect::None);
+        assert_eq!(apple_st.step_with_apple_tbdr(arm_px(oversized, 128), true).0, RetainedEffect::None);
         assert!(matches!(apple_st, RetainedState::Cold));
     }
-    assert_eq!(apple_st.step_with_apple_tbdr(arm_px(air, 128), true).0, RetainedEffect::None);
-    assert!(matches!(apple_st, RetainedState::Cold));
+    let effect = if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        RetainedEffect::PrimeDirect
+    } else {
+        RetainedEffect::None
+    };
+    assert_eq!(apple_st.step_with_apple_tbdr(arm_px(air, 128), true).0, effect);
 
     // MobileTbdr (> 8 MiB, <= 32 MiB): > 20% dirty / scroll frames stay Cold with zero allocation.
     let mobile = RetainedDamagePolicy::MobileTbdr;

@@ -1,0 +1,1 @@
+- Allow up to 64 MiB of retained partial-damage backing per window on Apple Silicon macOS, so small updates can reuse previous pixels in Retina windows up to 5K in SDR. A window keeps one window-sized texture, and windows of 32 MiB or less add a second one for scroll blits.

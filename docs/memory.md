@@ -79,6 +79,7 @@ Detailed per-subsystem invariants referenced from `AGENTS.md`. Verify the sectio
 
 - **Default suballocation range:** `GpuMemoryPolicy::MemoryUsage` defaults `GpuOnly` suballocation blocks to `4..8 MiB` (`MEMORY_USAGE_BLOCK_SIZE` in `crates/rune-gpu/src/memory.rs`); `Performance` and `Manual` intentionally support other block sizes.
 - **Deferred partial damage:** Defer allocating the full-window `"last frame"` damage texture until 2 consecutive matching partial frames (`crates/rune/src/render/damaged/retained.rs`).
+- **Retained damage cap:** The `"last frame"` texture is capped at 64 MiB on Apple Silicon macOS and 8 MiB on other Apple TBDR targets and `wasm32`. Above 8 MiB, allocate it only after 8 consecutive small-area frames. Windows up to `SCROLL_BACK_MAX_BYTES` (32 MiB) can add an equal `ScrollBack` texture for scroll blits.
 - **Shader module teardown:** Drop `wgpu::ShaderModule`s on idle `give_back()`, `clear_for_park()`, and post-startup settle. During active `trim_unused()`, drop them once the device has gone 60 s without new shader or pipeline compilation. Cache hits do not reset this clock. Keep compiled pipelines and layouts ready for reuse. Never drop modules inside `take_pinned()`/`wait_pinned()`, which would force startup `effect_warm` to recompile the uber shader.
 - **Locks, workers & occlusion skips:** Drop GPU/COM handles outside mutexes, join background compiler/cache workers on `Drop` ahead of `wgpu::Device`, and keep `changes_layer_structure` / `Occlusion::rebuild` skip paths intact.
 
